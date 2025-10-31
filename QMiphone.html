@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>QM-Quiz – Mobil</title>
+  <meta name="theme-color" content="#0f172a" />
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #111827;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --primary: #22c55e;
+      --primary-dark: #16a34a;
+      --error: #ef4444;
+      --border: #1f2937;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, "Noto Sans";
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    header {
+      padding: 16px max(16px, env(safe-area-inset-left)) 8px max(16px, env(safe-area-inset-right));
+      background: #0b1220;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .title { font-size: 18px; font-weight: 700; margin: 0 0 6px; }
+    .subtitle { color: var(--muted); margin: 0; font-size: 14px; }
+    .container { max-width: 760px; margin: 0 auto; padding: 16px; }
+    .card {
+      background: linear-gradient(180deg, rgba(31,41,55,0.7), rgba(17,24,39,0.7));
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+    }
+    .question-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .q-index { font-size: 14px; color: var(--accent); font-weight: 700; }
+    .q-text { font-size: 18px; font-weight: 600; margin-top: 8px; }
+    .options { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 12px; }
+    .option {
+      display: flex; gap: 12px; align-items: flex-start;
+      padding: 12px; border-radius: 12px; border: 1px solid var(--border);
+      background: rgba(2,6,23,0.5);
+      touch-action: manipulation; /* bessere Touch-Reaktion */
+    }
+    .option input {
+      width: 22px; height: 22px; accent-color: var(--primary);
+      margin-top: 2px; flex-shrink: 0;
+    }
+    .opt-label { font-size: 16px; flex: 1; }
+    .hint { margin-top: 8px; color: var(--muted); font-size: 13px; }
+    .controls {
+      position: sticky; bottom: 0;
+      padding: 12px max(16px, env(safe-area-inset-left)) calc(12px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-right));
+      display: flex; gap: 10px; background: rgba(8,12,20,0.9);
+      border-top: 1px solid var(--border);
+      backdrop-filter: blur(6px);
+    }
+    button {
+      appearance: none; border: none; border-radius: 12px; padding: 12px 14px;
+      font-weight: 700; font-size: 16px; cursor: pointer; width: 100%;
+    }
+    .btn-primary { background: var(--primary); color: #052e2b; }
+    .btn-primary:active { background: var(--primary-dark); }
+    .btn-secondary { background: #334155; color: var(--text); }
+    .status {
+      margin-top: 10px; font-size: 13px; color: var(--muted);
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    }
+    .pill {
+      font-size: 12px; font-weight: 700; padding: 6px 10px; border-radius: 999px;
+      border: 1px solid var(--border); background: rgba(2,6,23,0.45);
+    }
+    .result {
+      margin-top: 10px; font-size: 14px; padding: 10px; border-radius: 12px;
+      background: rgba(2,6,23,0.55); border: 1px solid var(--border);
+    }
+    .result.ok { color: #052e2b; background: rgba(34,197,94,0.22); border-color: rgba(34,197,94,0.35); }
+    .result.err { color: #3f1416; background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.35); }
+    .progress { margin-top: 12px; height: 10px; background: #0b1220; border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+    .bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--primary)); transition: width 0.25s ease; }
+
+    /* Mobile Layout Tweaks */
+    @media (max-width: 420px) {
+      .q-text { font-size: 17px; }
+      .opt-label { font-size: 15px; }
+      button { font-size: 15px; padding: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">QM-Quiz</div>
+    <p class="subtitle">Tippe die richtigen Antworten an. Falsches wird sofort markiert, unvollständige Fragen kommen erneut.</p>
+  </header>
+
+  <main class="container">
+    <section id="quiz" class="card" aria-live="polite">
+      <div class="question-header">
+        <div class="q-index" id="qIndex">Frage 1</div>
+        <div class="pill" id="multiHint">Mehrfachauswahl</div>
+      </div>
+      <div class="q-text" id="qText">…</div>
+      <div class="options" id="options"></div>
+      <div class="hint" id="hint"></div>
+      <div id="feedback" class="result" aria-live="polite"></div>
+      <div class="progress"><div id="progressBar" class="bar"></div></div>
+      <div class="status">
+        <span id="statusCount">0 / 0 richtig</span>
+        <span class="pill" id="queueInfo">Warteschlange: 0</span>
+      </div>
+    </section>
+
+    <section id="final" class="card" style="display:none;">
+      <div class="q-text">Geschafft – alle Fragen korrekt!</div>
+      <p class="hint">Du kannst neu starten oder die Reihenfolge ändern.</p>
+      <div class="controls">
+        <button class="btn-primary" id="restartBtn">Nochmal spielen</button>
+      </div>
+    </section>
+  </main>
+
+  <div class="controls" id="stickyControls">
+    <button class="btn-primary" id="checkBtn">Antwort prüfen</button>
+    <button class="btn-secondary" id="skipBtn">Überspringen</button>
+    <button class="btn-secondary" id="resetBtn">Neu starten</button>
+  </div>
+
+  <script>
+    // Shuffle helper
+    function shuffle(arr) {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    // Fragen aus deinem Dokument
+    const QUESTIONS = [
+      { id:"qual_def", text:"Was versteht man unter Qualität?", options:[
+        {k:"grad",text:"Grad der Erfüllung festgelegter oder erwarteter Anforderungen"},
+        {k:"kunden",text:"Orientierung an Kundenanforderungen"},
+        {k:"nur_schoen",text:"Nur wie schön ein Produkt aussieht"},
+        {k:"zufall",text:"Zufälliges Ergebnis ohne Vorgaben"}
+      ], correct:["grad","kunden"], hint:"Qualität misst, wie gut Anforderungen – vor allem aus Kundensicht – erfüllt werden." },
+
+      { id:"qual_bezug", text:"Worauf bezieht sich die Qualität?", options:[
+        {k:"produkte",text:"Produkte"},
+        {k:"systeme",text:"Systeme"},
+        {k:"prozesse",text:"Prozesse"},
+        {k:"dienstleistungen",text:"Dienstleistungen"},
+        {k:"nur_marketing",text:"Nur Marketingmaterialien"}
+      ], correct:["produkte","systeme","prozesse","dienstleistungen"], hint:"Qualität umfasst Produkte, Systeme, Prozesse und Dienstleistungen." },
+
+      { id:"warum", text:"Warum Qualität?", options:[
+        {k:"erfolg",text:"Erfolg"},
+        {k:"verkauf",text:"Verkaufsargument"},
+        {k:"zukunft",text:"Zukunftssicherung"},
+        {k:"ziele",text:"Erreichen von Unternehmenszielen"},
+        {k:"nur_kosten",text:"Nur Kostensenkung um jeden Preis"}
+      ], correct:["erfolg","verkauf","zukunft","ziele"], hint:"Qualität trägt zu Erfolg, Wettbewerbsfähigkeit und Zukunftssicherung bei." },
+
+      { id:"statisch", text:"Welche statischen Einflüsse beziehen sich auf die Qualität?", options:[
+        {k:"kunden",text:"Kundenerwartungen"},
+        {k:"ziele",text:"Unternehmensziele"},
+        {k:"auflagen",text:"Auflagen"},
+        {k:"wetter",text:"Wetterlage"}
+      ], correct:["kunden","ziele","auflagen"], hint:"Unveränderliche Rahmenbedingungen: Erwartungen, Ziele, Auflagen." },
+
+      { id:"kundenerwartungen", text:"Was versteht man unter Kundenerwartungen?", options:[
+        {k:"zuverlaessig",text:"Zuverlässigkeit"},
+        {k:"service",text:"Servicefreundlichkeit"},
+        {k:"preis",text:"Preisgünstig"},
+        {k:"termin",text:"Termintreue"},
+        {k:"wartung",text:"Verfügbarkeit für Wartungen"},
+        {k:"abwechslung",text:"Abwechslung im Arbeitsalltag"}
+      ], correct:["zuverlaessig","service","preis","termin","wartung"], hint:"Kunden erwarten Zuverlässigkeit, Service, Preise, Termine und Wartbarkeit." },
+
+      { id:"unternehmensziele", text:"Was versteht man unter Unternehmenszielen (bezogen auf Qualität)?", options:[
+        {k:"qual",text:"Hohe Qualität"},
+        {k:"verf",text:"Hohe Verfügbarkeit"},
+        {k:"image",text:"Gutes Firmenimage"},
+        {k:"risiko",text:"Risikobegrenzung"},
+        {k:"glueck",text:"Glück der Mitarbeitenden"}
+      ], correct:["qual","verf","image","risiko"], hint:"Ziele: Qualität, Verfügbarkeit, Image, Risiko minimieren." },
+
+      { id:"auflagen", text:"Welche Auflagen gibt es?", options:[
+        {k:"haftung",text:"Produkthaftungsgesetz"},
+        {k:"sicherheit",text:"Sicherheitsvorschriften"},
+        {k:"umwelt",text:"Umweltverordnung"},
+        {k:"normen",text:"Normen und Richtlinien"},
+        {k:"feier",text:"Pflicht zu Firmenfeiern"}
+      ], correct:["haftung","sicherheit","umwelt","normen"], hint:"Rechtliche und technische Rahmenwerke sichern Qualität und Sicherheit." },
+
+      { id:"dynamisch", text:"Welche dynamischen Einflüsse beziehen sich auf die Qualität?", options:[
+        {k:"markt",text:"Marktveränderung"},
+        {k:"werte",text:"Werteveränderung"},
+        {k:"struktur",text:"Strukturveränderung"},
+        {k:"jahreszeiten",text:"Jahreszeiten"}
+      ], correct:["markt","werte","struktur"], hint:"Dynamik durch Markt-, Werte- und Strukturwandel." },
+
+      { id:"markt", text:"Was versteht man unter Marktveränderung?", options:[
+        {k:"global",text:"Globalisierung"},
+        {k:"vielfalt",text:"Produktvielfalt"},
+        {k:"anforderung",text:"Steigende Kundenanforderungen"},
+        {k:"innere_ruhe",text:"Innere Ruhe der Belegschaft"}
+      ], correct:["global","vielfalt","anforderung"], hint:"Märkte werden globaler, vielfältiger, anspruchsvoller." },
+
+      { id:"werte", text:"Was versteht man unter Werteveränderung?", options:[
+        {k:"gesellschaft",text:"Gesellschaft"},
+        {k:"umwelt",text:"Umwelt"},
+        {k:"arbeit",text:"Arbeitswelt"},
+        {k:"individuum",text:"Individuum"},
+        {k:"lager",text:"Lagerbestand"}
+      ], correct:["gesellschaft","umwelt","arbeit","individuum"], hint:"Werte ändern sich in Gesellschaft, Umwelt, Arbeit und beim Individuum." },
+
+      { id:"struktur", text:"Was versteht man unter Strukturveränderung?", options:[
+        {k:"tech",text:"Technologie"},
+        {k:"orga",text:"Organisation"},
+        {k:"komm",text:"Kommunikation"},
+        {k:"wetter",text:"Schönes Wetter"}
+      ], correct:["tech","orga","komm"], hint:"Strukturen wandeln sich durch Technik, Aufbau, Kommunikation." },
+
+      { id:"ziel_qual", text:"Was ist das Ziel von Qualität?", options:[
+        {k:"konstanz",text:"Gleichbleibende Leistung auf höchstem Niveau"},
+        {k:"zufall",text:"Leistung dem Zufall überlassen"},
+        {k:"kurz",text:"Nur kurzfristige Spitzen ohne Konstanz"}
+      ], correct:["konstanz"], hint:"Konstanz und Spitzenleistung sind das Ziel." },
+
+      { id:"grundsatz", text:"Was ist der Grundsatz von Qualität?", options:[
+        {k:"kunde",text:"Nicht was der Arbeiter definiert, sondern was der Kunde erhält"},
+        {k:"chef",text:"Qualität ist, was der Chef sagt"},
+        {k:"speed",text:"Qualität ist nur Produktionsgeschwindigkeit"}
+      ], correct:["kunde"], hint:"Qualität wird am Kundennutzen gemessen." },
+
+      { id:"faktoren", text:"Welche Qualitätsfaktoren gibt es?", options:[
+        {k:"obj",text:"Objektive Kriterien"},
+        {k:"subj",text:"Subjektive Kriterien"},
+        {k:"norm",text:"Normen und Vorgaben"},
+        {k:"wirt",text:"Wirtschaftlichkeit"},
+        {k:"mode",text:"Modeerscheinungen"}
+      ], correct:["obj","subj","norm","wirt"], hint:"Vier Pfeiler: messbar, wahrgenommen, geregelt, wirtschaftlich." },
+
+      { id:"objektiv", text:"Beschreibe objektive Kriterien – was gehört dazu?", options:[
+        {k:"messbar",text:"Messbare Größen, direkt überprüfbar"},
+        {k:"gewicht",text:"Beispiel: Gewicht"},
+        {k:"geschmack",text:"Persönlicher Geschmack"}
+      ], correct:["messbar","gewicht"], hint:"Objektiv heißt mess- und nachprüfbar." },
+
+      { id:"subjektiv", text:"Beschreibe subjektive Kriterien – was gehört dazu?", options:[
+        {k:"wahrnehmung",text:"Wahrnehmung des Kunden"},
+        {k:"zweck",text:"Wie gut das Produkt seinen Zweck erfüllt"},
+        {k:"design",text:"Beispiel: Design"},
+        {k:"liefertermine",text:"Beispiel: Liefertermine"},
+        {k:"waage",text:"Messung mit Waage"}
+      ], correct:["wahrnehmung","zweck","design","liefertermine"], hint:"Subjektiv: Nutzenwahrnehmung, Design, Terminwahrnehmung." },
+
+      { id:"normen_vorgaben", text:"Beschreibe Normen und Vorgaben – was ist korrekt?", options:[
+        {k:"einhalten",text:"Einhalten gesetzlicher, technischer und betrieblicher Standards"},
+        {k:"sicherheitsrichtlinien",text:"Beispiel: Sicherheitsrichtlinien"},
+        {k:"spontan",text:"Spontane Improvisation ohne Regeln"}
+      ], correct:["einhalten","sicherheitsrichtlinien"], hint:"Normenkonformität ist Kern professioneller Qualität." },
+
+      { id:"wirtschaftlichkeit", text:"Beschreibe Wirtschaftlichkeit – was ist korrekt?", options:[
+        {k:"nutzen_kosten",text:"Verhältnis von Nutzen und Kosten"},
+        {k:"lebensdauer_wartung",text:"Hohe Lebensdauer bei geringem Wartungsaufwand"},
+        {k:"teuer",text:"Je teurer, desto besser"}
+      ], correct:["nutzen_kosten","lebensdauer_wartung"], hint:"Wirtschaftlichkeit heißt: Mehr Nutzen pro Euro." },
+
+      { id:"qs_def", text:"Was versteht man unter Qualitätssicherung?", options:[
+        {k:"gesamt",text:"Gesamtheit aller organisatorischen und technischen Aktivitäten zur Sicherung von Qualität und Wirtschaftlichkeit"},
+        {k:"nachbessern",text:"Nur Nachbessern am Ende"},
+        {k:"vorbeugen",text:"Vorbeugende Maßnahmen"}
+      ], correct:["gesamt","vorbeugen"], hint:"QS ist umfassend und vorbeugend, nicht nur Endkontrolle." },
+
+      { id:"qs_synonym", text:"Nenne ein anderes Wort für Qualitätssicherung.", options:[
+        {k:"vorbeugen",text:"Vorbeugen"},
+        {k:"kontrollieren",text:"Kontrollieren"}
+      ], correct:["vorbeugen"], hint:"Der Fokus liegt auf Prävention." },
+
+      { id:"qs_faktoren", text:"Welche Faktoren muss die Qualitätssicherung berücksichtigen?", options:[
+        {k:"wettbewerb",text:"Wettbewerbsfähigkeit"},
+        {k:"qual_kosten",text:"Qualitätskosten"},
+        {k:"ertrag",text:"Ertragsorientierung"},
+        {k:"produktivitaet",text:"Produktivität"},
+        {k:"produktqual",text:"Qualität des Produktes"},
+        {k:"termintreue",text:"Termintreue"},
+        {k:"produkthaftung",text:"Produkthaftung"},
+        {k:"doku",text:"Dokumentation"},
+        {k:"farbe",text:"Farbe der Bürowände"}
+      ], correct:["wettbewerb","qual_kosten","ertrag","produktivitaet","produktqual","termintreue","produkthaftung","doku"], hint:"QS balanciert Markt, Kosten, Ertrag, Prozesse und Recht." },
+
+      { id:"aufbauorg", text:"Was versteht man unter Aufbauorganisation?", options:[
+        {k:"hierarchie",text:"Regelt die Hierarchie der Mitarbeitenden, definiert Verantwortlichkeiten"},
+        {k:"zeitfolge",text:"Beschreibt die zeitliche Abfolge von Tätigkeiten"},
+        {k:"organigramm",text:"Beispiel: Organigramm"}
+      ], correct:["hierarchie","organigramm"], hint:"Aufbauorganisation: Struktur, nicht Ablauf." },
+
+      { id:"ablauforg", text:"Was versteht man unter Ablauforganisation?", options:[
+        {k:"zeitliche_abfolge",text:"Beschreibt die zeitliche Abfolge von Tätigkeiten"},
+        {k:"flussdiagramm",text:"Beispiel: Flussdiagramm"},
+        {k:"abteilung",text:"Abteilungsaufbau im Unternehmen"}
+      ], correct:["zeitliche_abfolge","flussdiagramm"], hint:"Ablauf ist Prozess- und Zeitfokus." },
+
+      { id:"aufbau_vs_ablauf", text:"Wie unterscheiden sich Aufbau- und Ablauforganisation?", options:[
+        {k:"wer_wann",text:"AUF: Wer macht was? / AB: Wann, wo, wie?"},
+        {k:"schwerpunkt",text:"AUF: Unternehmensstruktur / AB: Prozesse"},
+        {k:"zeit",text:"AUF: langfristig / AB: kurzfristig"},
+        {k:"ziel",text:"AUF: klare Verantwortung / AB: effiziente Abläufe"},
+        {k:"beispiel",text:"AUF: Abteilungsaufbau / AB: Auftragsabwicklung"},
+        {k:"falsch",text:"AUF: Prozesse / AB: Struktur"}
+      ], correct:["wer_wann","schwerpunkt","zeit","ziel","beispiel"], hint:"Struktur vs. Ablauf in Fokus, Zeit und Zielsetzung." },
+
+      { id:"warum_beides", text:"Warum sind Aufbau- und Ablauforganisation zusammen wichtig?", options:[
+        {k:"stabile_prozesse",text:"Sichern stabile Prozesse"},
+        {k:"klare_zustaend",text:"Sorgen für klare Zuständigkeiten"},
+        {k:"qual_standards",text:"Stützen Qualitätsstandards"},
+        {k:"nur_schoen",text:"Machen alles schöner"}
+      ], correct:["stabile_prozesse","klare_zustaend","qual_standards"], hint:"Gemeinsam schaffen sie Ordnung und Effizienz mit Qualität." },
+
+      { id:"merksatz", text:"Merksatz für die Praxis (Aufbau & Ablauf):", options:[
+        {k:"struktur_ablauf",text:"Struktur schafft Ordnung – Ablauf schafft Effizienz. Zusammen sichern sie Qualität."},
+        {k:"zufall",text:"Zufall ist effizient."}
+      ], correct:["struktur_ablauf"], hint:"Der Merksatz verbindet Ordnung, Effizienz und Qualität." },
+
+      { id:"qm_def", text:"Was versteht man unter Qualitätsmanagement?", options:[
+        {k:"sicherstellen",text:"Sicherstellen, dass Produkte, Systeme, Prozesse und Dienstleistungen die gewünschte Qualität erreichen"},
+        {k:"nur_kontrolle",text:"Nur Endkontrolle am Produkt"}
+      ], correct:["sicherstellen"], hint:"QM ist ganzheitlich, nicht nur Endprüfung." },
+
+      { id:"qm_aufgaben", text:"Was sind die Hauptaufgaben des Qualitätsmanagements?", options:[
+        {k:"planung",text:"Qualitätsplanung"},
+        {k:"lenkung",text:"Qualitätslenkung"},
+        {k:"sicherung",text:"Qualitätssicherung"},
+        {k:"verbesserung",text:"Qualitätsverbesserung"},
+        {k:"werbung",text:"Werbung schalten"}
+      ], correct:["planung","lenkung","sicherung","verbesserung"], hint:"Planen, steuern, sichern, verbessern." },
+
+      { id:"qm_ziel", text:"Was ist das Ziel des Qualitätsmanagements?", options:[
+        {k:"nachhaltig",text:"Nachhaltige Qualitätsleistung durch Planung, Steuerung und Kontrolle"},
+        {k:"ad_hoc",text:"Ad-hoc Entscheidungen ohne Kontrolle"}
+      ], correct:["nachhaltig"], hint:"Ziel ist nachhaltige, reproduzierbare Qualität." },
+
+      { id:"qm_gliederung", text:"Wie wird das Qualitätsmanagement aufgegliedert (Auswahl)?", options:[
+        {k:"kosten",text:"Kosten"},
+        {k:"kommunikation",text:"Kommunikation"},
+        {k:"qualitaet",text:"Qualität"},
+        {k:"normen",text:"Normen"},
+        {k:"prozesse",text:"Prozesse (organisatorische & technische)"},
+        {k:"optimierung",text:"Optimierung"},
+        {k:"audit",text:"Audit"},
+        {k:"iso",text:"ISO"},
+        {k:"kantine",text:"Kantinenplan"}
+      ], correct:["kosten","kommunikation","qualitaet","normen","prozesse","optimierung","audit","iso"], hint:"Die QM-Landkarte umfasst Kosten, Normen, Prozesse, Audits, ISO usw." },
+
+      { id:"qualitaetsleiter", text:"Beschreibe die Qualitätsleiter – welche Stufen gehören dazu?", options:[
+        {k:"ignorieren",text:"Ignorieren (Rot)"},
+        {k:"abstreiten",text:"Abstreiten (Rot)"},
+        {k:"beschuldigen",text:"Beschuldigen (Rot)"},
+        {k:"rechtfertigen",text:"Rechtfertigen (Rot)"},
+        {k:"uebernehmen",text:"Übernehmen (Gelb)"},
+        {k:"improvisieren",text:"Improvisieren (Gelb)"},
+        {k:"analysieren",text:"Analysieren (Gelb)"},
+        {k:"verbessern",text:"Verbessern (Grün)"},
+        {k:"denken",text:"Denken (Grün)"},
+        {k:"vorbeugen",text:"Vorbeugen (Grün)"},
+        {k:"feiern",text:"Feiern (Blau)"}
+      ], correct:["ignorieren","abstreiten","beschuldigen","rechtfertigen","uebernehmen","improvisieren","analysieren","verbessern","denken","vorbeugen"], hint:"Die Leiter zeigt den Reifegrad im Umgang mit Qualität und Problemen." },
+
+      { id:"leiter_kern", text:"Was ist die Kernaussage der Qualitätsleiter?", options:[
+        {k:"bewusstsein",text:"Qualität beginnt mit Bewusstsein und Verantwortung"},
+        {k:"fehlerkosten",text:"Je höher die Stufe, desto geringer sind die Fehlerkosten"},
+        {k:"mehr_fehler",text:"Je höher, desto mehr Fehler"}
+      ], correct:["bewusstsein","fehlerkosten"], hint:"Reife senkt Fehlerkosten durch Verantwortung und Prävention." },
+
+      { id:"5s", text:"Nenne 5 Aufgaben der 5S-Methode:", options:[
+        {k:"sortieren",text:"Sortieren"},
+        {k:"systematisieren",text:"Systematisieren"},
+        {k:"saeubern",text:"Säubern"},
+        {k:"standardisieren",text:"Standardisieren"},
+        {k:"selbstdisziplin",text:"Selbstdisziplin"},
+        {k:"schmuecken",text:"Schmücken"}
+      ], correct:["sortieren","systematisieren","saeubern","standardisieren","selbstdisziplin"], hint:"Die 5S sind Fundament geordneter Arbeitsplätze." },
+
+      { id:"normen_sinn", text:"Was ist Sinn und Zweck von Normen?", options:[
+        {k:"standardisierung",text:"Standardisierung"},
+        {k:"transparenz",text:"Transparenz"},
+        {k:"sicherstellung",text:"Sicherstellung von Qualität"},
+        {k:"effizienz",text:"Effizienz"},
+        {k:"recht_absicherung",text:"Rechtliche Absicherung"},
+        {k:"hemmnis",text:"Normen sind nur Hemmnisse"}
+      ], correct:["standardisierung","transparenz","sicherstellung","effizienz","recht_absicherung"], hint:"Normen schaffen Klarheit, Vergleichbarkeit und Sicherheit." },
+
+      { id:"iso9001", text:"Was ist die ISO 9001?", options:[
+        {k:"globale_norm",text:"Global anerkannte Norm für Qualitätsmanagement; definiert Mindestanforderungen"},
+        {k:"produktnorm",text:"Produktnorm für ein einzelnes Gerät"},
+        {k:"marketing",text:"Marketing-Leitfaden"}
+      ], correct:["globale_norm"], hint:"ISO 9001 legt QM-Anforderungen fest." },
+
+      { id:"pdca", text:"Was ist der PDCA-Zyklus?", options:[
+        {k:"pdca",text:"Plan – Do – Check – Act (systematische Verbesserung)"},
+        {k:"zufall",text:"Zufälliger Verbesserungsprozess"}
+      ], correct:["pdca"], hint:"Iterativ planen, umsetzen, prüfen, anpassen." },
+
+      { id:"iso_praxis", text:"Was bringt die ISO 9001 in der Praxis?", options:[
+        {k:"ablaeufe",text:"Strukturelle Abläufe"},
+        {k:"nachvollzieh",text:"Nachvollziehbarkeit"},
+        {k:"kommunikation",text:"Verbesserte Kommunikation"},
+        {k:"nachweis",text:"Nachweis der Kompetenz gegenüber Kunden und Behörden"},
+        {k:"buerokratie",text:"Nur mehr Bürokratie"}
+      ], correct:["ablaeufe","nachvollzieh","kommunikation","nachweis"], hint:"ISO 9001 stärkt Struktur, Transparenz, Kommunikation und Vertrauen." }
+    ];
+
+    // State
+    let queue = shuffle(QUESTIONS.map(q => q.id));
+    let currentId = null;
+    const answeredCorrect = new Set();
+
+    // DOM
+    const qIndexEl = document.getElementById('qIndex');
+    const qTextEl = document.getElementById('qText');
+    const optionsEl = document.getElementById('options');
+    const hintEl = document.getElementById('hint');
+    const feedbackEl = document.getElementById('feedback');
+    const progressBarEl = document.getElementById('progressBar');
+    const statusCountEl = document.getElementById('statusCount');
+    const queueInfoEl = document.getElementById('queueInfo');
+    const multiHintEl = document.getElementById('multiHint');
+    const quizEl = document.getElementById('quiz');
+    const finalEl = document.getElementById('final');
+
+    const checkBtn = document.getElementById('checkBtn');
+    const skipBtn = document.getElementById('skipBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const restartBtn = document.getElementById('restartBtn');
+
+    function getQuestion(id) { return QUESTIONS.find(q => q.id === id); }
+
+    function renderQuestion() {
+      if (queue.length === 0) {
+        quizEl.style.display = "none";
+        finalEl.style.display = "block";
+        return;
+      }
+      feedbackEl.textContent = "";
+      feedbackEl.classList.remove('ok','err');
+
+      currentId = queue[0];
+      const q = getQuestion(currentId);
+      const idx = answeredCorrect.size + 1;
+      qIndexEl.textContent = `Frage ${idx} von ${QUESTIONS.length}`;
+      qTextEl.textContent = q.text;
+      hintEl.textContent = q.hint || "";
+
+      const multi = q.correct && q.correct.length > 1;
+      multiHintEl.textContent = multi ? "Mehrfachauswahl" : "Einzelauswahl";
+      multiHintEl.style.background = multi ? "rgba(56,189,248,0.22)" : "rgba(34,197,94,0.22)";
+
+      optionsEl.innerHTML = "";
+      const shuffledOpts = shuffle(q.options);
+      shuffledOpts.forEach(opt => {
+        const label = document.createElement('label');
+        label.className = 'option';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.name = 'opt';
+        input.value = opt.k;
+        input.id = `opt-${opt.k}`;
+        const span = document.createElement('span');
+        span.className = 'opt-label';
+        span.textContent = opt.text;
+        label.appendChild(input);
+        label.appendChild(span);
+        optionsEl.appendChild(label);
+
+        if (!multi) {
+          input.addEventListener('change', () => {
+            if (input.checked) {
+              document.querySelectorAll('input[name="opt"]').forEach(o => { if (o !== input) o.checked = false; });
+            }
+          });
+        }
+      });
+      updateStatus();
+    }
+
+    function getSelected() {
+      return Array.from(document.querySelectorAll('input[name="opt"]:checked')).map(i => i.value);
+    }
+
+    function arraysEqualAsSets(a, b) {
+      if (a.length !== b.length) return false;
+      const sa = new Set(a);
+      for (const x of b) if (!sa.has(x)) return false;
+      return true;
+    }
+
+    function updateProgress() {
+      const pct = (answeredCorrect.size / QUESTIONS.length) * 100;
+      progressBarEl.style.width = pct + "%";
+    }
+
+    function updateStatus() {
+      statusCountEl.textContent = `${answeredCorrect.size} / ${QUESTIONS.length} richtig`;
+      queueInfoEl.textContent = `Warteschlange: ${queue.length}`;
+      updateProgress();
+    }
+
+    function requeueCurrent() { queue = queue.slice(1).concat(currentId); }
+    function removeCurrentFromQueue() { queue = queue.slice(1); }
+
+    function showFeedback(ok, missingKeys, wrongKeys, q) {
+      if (ok) {
+        feedbackEl.textContent = "Richtig! Alle korrekten Antworten wurden ausgewählt.";
+        feedbackEl.classList.add('ok');
+        feedbackEl.classList.remove('err');
+      } else {
+        const missingTexts = q.options.filter(o => missingKeys.includes(o.k)).map(o => o.text);
+        const wrongTexts = q.options.filter(o => wrongKeys.includes(o.k)).map(o => o.text);
+        const info = [];
+        if (missingTexts.length) info.push(`Fehlt: ${missingTexts.join(", ")}`);
+        if (wrongTexts.length) info.push(`Falsch: ${wrongTexts.join(", ")}`);
+        feedbackEl.textContent = `Nicht ganz. ${info.join(" • ")} – Diese Frage kommt am Ende erneut.`;
+        feedbackEl.classList.add('err');
+        feedbackEl.classList.remove('ok');
+      }
+
+      // Sofortige visuelle Markierung (rot/grün)
+      document.querySelectorAll('input[name="opt"]').forEach(input => {
+        const label = input.parentElement;
+        label.style.borderColor = "#1f2937";
+        label.style.background = "rgba(2,6,23,0.5)";
+        if (wrongKeys.includes(input.value)) {
+          label.style.borderColor = "#ef4444";
+          label.style.background = "rgba(239,68,68,0.18)";
+        }
+        if (missingKeys.includes(input.value)) {
+          label.style.borderColor = "#22c55e";
+          label.style.background = "rgba(34,197,94,0.18)";
+        }
+      });
+    }
+
+    checkBtn.addEventListener('click', () => {
+      const q = getQuestion(currentId);
+      const selected = getSelected();
+      const correct = q.correct;
+      const ok = arraysEqualAsSets(selected, correct);
+
+      const selSet = new Set(selected);
+      const corrSet = new Set(correct);
+      const missing = correct.filter(k => !selSet.has(k));
+      const wrong = selected.filter(k => !corrSet.has(k));
+
+      showFeedback(ok, missing, wrong, q);
+
+      if (ok) {
+        answeredCorrect.add(currentId);
+        removeCurrentFromQueue();
+      } else {
+        requeueCurrent();
+      }
+      updateStatus();
+      // Kürzere Verzögerung auf Mobil
+      setTimeout(renderQuestion, ok ? 600 : 800);
+    });
+
+    skipBtn.addEventListener('click', () => { requeueCurrent(); renderQuestion(); });
+    resetBtn.addEventListener('click', () => { resetAll(); });
+    function resetAll() {
+      queue = shuffle(QUESTIONS.map(q => q.id));
+      answeredCorrect.clear();
+      quizEl.style.display = "block";
+      finalEl.style.display = "none";
+      renderQuestion();
+    }
+    restartBtn && restartBtn.addEventListener('click', resetAll);
+
+    // Initial render
+    renderQuestion();
+
+    // Scrollhilfe: Beim Prüfen nach oben zur Frage (praktisch auf Mobil)
+    function scrollToQuestion() {
+      document.getElementById('quiz').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    checkBtn.addEventListener('click', scrollToQuestion);
+    skipBtn.addEventListener('click', scrollToQuestion);
+    resetBtn.addEventListener('click', scrollToQuestion);
+  </script>
+</body>
+</html>
